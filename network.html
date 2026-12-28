@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Network Manager • Yan Pires</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#0c2345;font:16px/1.5 system-ui}main{width:min(1080px,92%);margin:auto}header{padding:30px 0 60px;background:#0c2345;color:white;margin-bottom:-35px}nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}nav{justify-content:space-between}a{color:#70e1d2;text-decoration:none;font-weight:650}small{font:600 12px monospace;letter-spacing:1.4px}h1{letter-spacing:-.055em;font-size:clamp(32px,6vw,56px);margin:28px 0 0}h2{font-size:20px;margin:0 0 16px}header p{color:#c6d7f0;margin:5px 0 12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}article,section{background:white;border:1px solid #dce5f1;border-radius:17px;padding:22px;margin-bottom:18px}article b{display:block;font-size:clamp(20px,3vw,32px);letter-spacing:-.04em}article:first-child{background:#c8f6ed}input,button,select{font:inherit;padding:9px 12px;border:1px solid #b9cbdd;color:inherit;border-radius:8px;background:white;max-width:100%}button{cursor:pointer;font-weight:600;color:#1555ba}button:hover{background:#eaf2ff}button.primary{background:#175ada;color:white}label{flex:1;min-width:140px;font-size:14px;font-weight:600}label input{display:block;width:100%;margin-top:5px}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}td,th{padding:13px 9px;border-bottom:1px solid #e9eff6}th{color:#43607d;font-size:13px}.scroll{overflow:auto}p,li{color:#435977}li{margin:7px 0}output{color:#ac341b}footer{padding:8px 0 40px}footer a{color:#175ada}.ok{color:#087866}.off{color:#ab3d20}svg{width:100%;display:block}.row button{align-self:end}@media(max-width:650px){.grid{gap:0}article{padding:12px 17px;margin-bottom:9px}section{padding:15px}}
+</style><header><main><nav><a href="https://yansp1.github.io/#projects">← Yan Pires</a><small>LAB / REDES</small></nav><h1>Network Manager</h1>
+<p id="mode">Simulação local • os dados são descartados ao recarregar.</p></main></header>
+<main>
+<div class="grid" aria-live="polite">
+<article>Disponibilidade atual<b id="ratio"></b></article>
+<article>Online<b id="active"></b></article><article>Offline<b id="down"></b></article>
+</div>
+<section><h2>Adicionar equipamento</h2>
+<form class="row" id="newDevice">
+<label>Nome<input id="device" placeholder="Switch 04" maxlength="48" required></label>
+<label>IPv4 simulado<input id="ip" value="192.0.2.4" required></label>
+<button class="primary">Cadastrar</button></form><output id="error"></output></section>
+<section><div class="row"><h2>Inventário</h2><input type="search" aria-label="Buscar nome ou IP" id="query" placeholder="Buscar nome ou IP">
+<select id="filter" aria-label="Estado"><option value="">Todos</option><option value="1">Online</option><option value="0">Offline</option></select>
+<button id="csv">Exportar CSV</button></div>
+<div class="scroll"><table><thead><tr><th>Equipamento</th><th>IPv4</th><th>Estado</th><th>Simulação</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section><h2>Últimos eventos · UTC</h2><ol id="history"></ol></section>
+<footer><a href="https://github.com/YanSP1/network-manager">Código e documentação ↗</a></footer></main>
+<script>
+const el = id => document.getElementById(id);
+const api = location.pathname === '/' && location.protocol.startsWith('http');
+let devices = ['Core RJ','Switch LAB','ONT Demo'].map((name,i) =>
+  ({name,id:i+1,ip:'192.0.2.'+(i+1),online:Number(i!==2)}));
+let events = [], visible = [];
+const statusText = d => d.online ? 'Online' : 'Offline';
+
+function render(){
+  const count = devices.filter(d=>d.online).length;
+  el('active').textContent=count;
+  el('down').textContent=devices.length-count;
+  el('ratio').textContent=devices.length ? Math.round(count*100/devices.length)+'%' : '—';
+  const q=el('query').value.trim().toLowerCase();
+  const f=el('filter').value;
+  visible=devices.filter(d=>(!f || String(d.online)===f) && (d.name+' '+d.ip).toLowerCase().includes(q));
+  el('rows').replaceChildren();
+  for(const d of visible){
+    const row=el('rows').insertRow();
+    row.insertCell().textContent=d.name;
+    row.insertCell().textContent=d.ip;
+    const cell=row.insertCell();
+    cell.textContent=statusText(d);
+    cell.className=d.online?'ok':'off';
+    const action=document.createElement('button');
+    action.textContent=d.online?'Simular queda':'Restaurar';
+    action.onclick=()=>change(d);
+    row.insertCell().append(action);
+  }
+  if(!visible.length) el('rows').insertRow().insertCell().textContent='Sem resultados';
+  el('history').replaceChildren(...events.slice(0,20).map(e=>{
+    const item=document.createElement('li');
+    item.textContent=e.at+' · '+e.name+' · '+statusText(e);
+    return item;
+  }));
+  if(!events.length) el('history').textContent='Simule uma queda para registrar o primeiro evento.';
+}
+
+async function refresh(){
+  if(api){
+    el('mode').textContent='FastAPI + SQLite • inventário simulado persistente';
+    const response=await fetch('/api/inventory');
+    if(!response.ok) throw Error('Falha na leitura do inventário.');
+    ({devices,events}=await response.json());
+  }
+  render();
+}
+async function change(existing){
+  el('error').textContent='';
+  const name=el('device').value.trim(), ip=el('ip').value.trim();
+  try{
+    if(!existing){
+      if(!name || !/^192\.0\.2\.[1-9]\d{0,2}$/.test(ip) || Number(ip.split('.')[3])>254)
+        throw Error('Informe um nome e IPv4 entre 192.0.2.1 e 192.0.2.254.');
+      if(devices.some(d=>d.ip===ip)) throw Error('IP já cadastrado.');
+    }
+    if(api){
+      const res=await fetch('/api/devices'+(existing?'/'+existing.id+'/toggle':''),{
+        method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({name,ip})});
+      if(!res.ok) throw Error((await res.json()).detail);
+    }else{
+      const d=existing || {name,ip,id:devices.length+1,online:1};
+      if(existing) d.online=1-d.online;
+      else devices.push(d);
+      events.unshift({...d,at:new Date().toISOString().slice(0,19).replace('T',' ')});
+      events.length=Math.min(events.length,20);
+    }
+    if(!existing){el('device').value='';el('ip').value='';el('query').value=el('filter').value=''}
+    await refresh();
+  }catch(err){el('error').textContent=err.message}
+}
+el('newDevice').onsubmit=e=>{e.preventDefault();change()};
+el('query').oninput=el('filter').onchange=render;
+el('csv').onclick=()=>{
+  const quote=s=>'"'+String(s).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';
+  const csv=['Nome,IP,Estado',...visible.map(d=>[d.name,d.ip,statusText(d)].map(quote).join(','))];
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv.join('\n')],{type:'text/csv'}));
+  a.download='inventario.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+refresh().catch(err=>el('error').textContent=err.message);
+</script></html>

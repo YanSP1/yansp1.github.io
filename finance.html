@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Financial Intelligence • Yan Pires</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#0c2345;font:16px/1.5 system-ui}main{width:min(1080px,92%);margin:auto}header{padding:30px 0 60px;background:#0c2345;color:white;margin-bottom:-35px}nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}nav{justify-content:space-between}a{color:#70e1d2;text-decoration:none;font-weight:650}small{font:600 12px monospace;letter-spacing:1.4px}h1{letter-spacing:-.055em;font-size:clamp(32px,6vw,56px);margin:28px 0 0}h2{font-size:20px;margin:0 0 16px}header p{color:#c6d7f0;margin:5px 0 12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}article,section{background:white;border:1px solid #dce5f1;border-radius:17px;padding:22px;margin-bottom:18px}article b{display:block;font-size:clamp(20px,3vw,32px);letter-spacing:-.04em}article:first-child{background:#c8f6ed}input,button,select{font:inherit;padding:9px 12px;border:1px solid #b9cbdd;color:inherit;border-radius:8px;background:white;max-width:100%}button{cursor:pointer;font-weight:600;color:#1555ba}button:hover{background:#eaf2ff}button.primary{background:#175ada;color:white}label{flex:1;min-width:140px;font-size:14px;font-weight:600}label input{display:block;width:100%;margin-top:5px}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}td,th{padding:13px 9px;border-bottom:1px solid #e9eff6}th{color:#43607d;font-size:13px}.scroll{overflow:auto}p,li{color:#435977}li{margin:7px 0}output{color:#ac341b}footer{padding:8px 0 40px}footer a{color:#175ada}.ok{color:#087866}.off{color:#ab3d20}svg{width:100%;display:block}.row button{align-self:end}@media(max-width:650px){.grid{gap:0}article{padding:12px 17px;margin-bottom:9px}section{padding:15px}}
+</style><header><main><nav><a href="https://yansp1.github.io/#projects">← Yan Pires</a><small>LAB / CENÁRIOS</small></nav><h1>Financial Intelligence</h1>
+<p>Compare duas taxas e veja o efeito da inflação sobre o saldo final.</p></main></header>
+<main>
+<section><h2>Premissas da simulação</h2>
+<form id="form"><div class="grid">
+<label>Saldo inicial (R$)<input type="number" required min="0" max="1000000000" step=".01" value="5000"></label>
+<label>Aporte mensal (R$)<input type="number" required min="0" max="1000000000" step=".01" value="400"></label>
+<label>Prazo em meses<input type="number" required min="1" max="600" value="60"></label>
+<label>Taxa A (% ao ano)<input type="number" required min="-25" max="60" step=".01" value="8"></label>
+<label>Taxa B (% ao ano)<input type="number" required min="-25" max="60" step=".01" value="11"></label>
+<label>Inflação (% ao ano)<input type="number" required min="-25" max="60" step=".01" value="4"></label>
+</div><br><div class="row"><button class="primary">Comparar</button>
+<button type="reset">Restaurar exemplo</button><button type="button" id="download">Baixar CSV</button></div></form>
+<p>Taxas hipotéticas e constantes. Aportes no fim de cada mês. Sem impostos, custos ou resgates. Uso educativo.</p></section>
+<div class="grid" aria-live="polite"><article>Total aportado<b id="paid"></b></article>
+<article>Saldo A<b id="a"></b></article><article>Saldo B<b id="b"></b></article></div>
+<section><div class="row"><h2>Evolução do saldo</h2><select id="basis" aria-label="Base do gráfico"><option value="balance">Valores nominais</option><option value="real">Poder de compra atual</option></select></div>
+<p><b style="color:#175ada">● Cenário A</b> &nbsp; <b style="color:#057466">● Cenário B</b></p>
+<svg role="img" aria-label="Comparação mensal dos dois saldos" viewBox="0 0 850 282" id="plot"></svg>
+<p id="delta"></p>
+<div class="scroll"><table><thead><tr><th>Cenário</th><th>Saldo nominal</th><th>Juros acumulados</th><th>Em reais de hoje</th></tr></thead><tbody id="summary"></tbody></table></div>
+<p>O saldo real desconta a inflação acumulada até cada mês. O CSV detalha as duas curvas, mês a mês.</p></section>
+<footer><a href="https://github.com/YanSP1/financial-intelligence-platform">Código, fórmulas e testes ↗</a></footer></main>
+<script src="forecast.js"></script>
+<script>
+const el=id=>document.getElementById(id);
+const money=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const form=el('form');
+let rows=[];
+function update(){
+  if(!form.checkValidity()) return;
+  const [p,c,m,a,b,i]=Array.from(form.querySelectorAll('input'),x=>x.valueAsNumber);
+  const series=[a,b].map(r=>forecast(p,c,m,r,i));
+  const [A,B]=series.map(s=>s.at(-1));
+  el('paid').textContent=money(A.paid);
+  el('a').textContent=money(A.balance);
+  el('b').textContent=money(B.balance);
+  const key=el('basis').value;
+  el('delta').textContent='Diferença final (B − A) na base selecionada: '+money(B[key]-A[key]);
+  const high=Math.max(1,...series.flat().map(row=>row[key]));
+  const x=n=>148+680*n/m;
+  const y=v=>230-204*v/high;
+  const compact=new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1});
+  let svg='';
+  for(const t of [0,.25,.5,.75,1]){
+    const pos=y(t*high);
+    svg+='<path stroke="#dce5f1" d="M148 '+pos+'h680"/><text font-size="17" fill="#43607d" x="0" y="'+(pos+6)+'">R$ '+compact.format(high*t)+'</text>';
+  }
+  for(const n of new Set([0,Math.floor(m/2),m])){
+    svg+='<text font-size="17" text-anchor="end" x="'+x(n)+'" y="263">Mês '+n+'</text>';
+  }
+  series.forEach((s,k)=>{
+    const pts=s.map(r=>x(r.month)+','+y(r[key])).join(' ');
+    svg+='<polyline fill="none" stroke="'+['#175ada','#057466'][k]+'" stroke-width="4" points="'+pts+'"/>';
+  });
+  el('plot').innerHTML=svg;
+  el('summary').innerHTML=[A,B].map((r,k)=>'<tr><td>'+['A','B'][k]+'</td><td>'+[r.balance,r.interest,r.real].map(money).join('</td><td>')+'</td></tr>').join('');
+  rows=series[0].map((r,n)=>[n,r.paid,r.balance,r.real,series[1][n].balance,series[1][n].real]);
+}
+form.onsubmit=e=>{e.preventDefault();update()};
+form.oninput=update;
+form.onreset=()=>setTimeout(update,0);
+el('basis').onchange=update;
+el('download').onclick=()=>{
+  if(!form.reportValidity()) return;
+  update();
+  const data=rows.map(row=>row.map((v,i)=>i?v.toFixed(2).replace('.',','):v).join(';'));
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([['Mes;Aportes;A;A_real;B;B_real',...data].join('\n')],{type:'text/csv'}));
+  a.download='cenarios.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+update();
+</script></html>
